@@ -6,6 +6,7 @@ import { getCustomer } from "@/lib/auth/customer";
 import { safeNext } from "@/lib/urls";
 import { ActionForm, SubmitButton, TextField } from "@/components/form";
 import { AuthCard } from "@/components/site/auth-card";
+import { DemoLogins } from "@/components/preview";
 
 export const metadata: Metadata = { title: "Sign in" };
 
@@ -27,6 +28,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           Create an account
         </Link>
       </p>
+      <DemoLogins kind="customer" />
     </AuthCard>
   );
 }

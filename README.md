@@ -126,6 +126,46 @@ tests/                   unit tests (npm test)
 | `npm run db:push` | Apply schema changes to the database |
 | `npm run db:seed` | Wipe and reload demo data |
 | `npm run create-admin -- --email … --name "…" --password "…"` | Create/reset an admin login |
+| `npm run share` | Share a private preview from this computer (see below) |
+| `npm run preview:prepare -- --reset` | Reset a preview database to the demo data |
+
+---
+
+## Showing the client a preview
+
+**Preview mode** turns on whenever `PREVIEW_PASSWORD` is set. When it's on:
+
+- Every page, photo and download sits behind an **access code** page, and search engines are told not to index anything.
+- The first visit lands on a **guide** at `/preview`, written for the client. It covers what to try as a customer and as staff, with the demo logins.
+- A yellow **Preview** button on every page links back to the guide, and both sign-in pages show the demo logins.
+
+The preview uses demo data, so don't put real customer details on it. When `PREVIEW_PASSWORD` is empty (the live site), none of this appears.
+
+### Option 1: share from this computer (free, about 2 minutes)
+
+```bash
+npm run share
+```
+
+This builds the site, starts it with its own database (`prisma/preview.db`, so your dev data isn't touched) and opens a free Cloudflare link. The first run downloads Cloudflare's `cloudflared` tool to `~/.cache/cloudflared`. When it's ready, it prints the link, the access code and a message you can paste to the client.
+
+- The link only works while that window is open and the computer is awake. It changes every run, but the access code stays the same (it's saved in `storage/preview-code.txt`).
+- `npm run share -- --reset` starts again from the demo data. `--code something` sets your own code. `--no-build` skips the build if nothing has changed.
+
+Best for: a call or meeting, or letting the client look for an afternoon.
+
+### Option 2: hosted preview link (always on)
+
+The `Dockerfile` runs the site in preview mode, with the database and uploads on a volume at `/data`. On [Railway](https://railway.com):
+
+1. Push this repo to GitHub, then create a **New Project → Deploy from GitHub repo** and choose it. Railway finds the Dockerfile.
+2. Add a **Volume** to the service, mounted at `/data`.
+3. Under **Variables**, add `AUTH_SECRET` (generate it with the command in `.env.example`) and `PREVIEW_PASSWORD` (the access code you'll give the client).
+4. Under **Settings → Networking**, generate a domain, then send the client that link and the code.
+
+The demo data loads on the first start. Anything the client adds stays across redeploys, and every push to GitHub updates the preview. To start again from the demo data, wipe the volume and redeploy. Render or Fly.io work the same way: deploy the Dockerfile with a persistent disk mounted at `/data`. Railway and the others charge for an always-on service with a volume once any trial runs out.
+
+Best for: leaving the client a link they can open whenever they like, including on their phone at the dealership.
 
 ---
 
@@ -139,3 +179,4 @@ tests/                   unit tests (npm test)
 6. **Alerts.** Add SMTP details (any provider: Gmail/Workspace, Postmark, SendGrid…) and optionally Twilio for SMS in `.env`, then use **Settings → Send a test alert**. Until then, alerts are printed to the server log.
 7. **Dealership details.** Update name, phone, address, opening hours and homepage text in **Settings** and **Website content**. Re-theme by changing the `--color-brand-*` values in `src/app/globals.css`.
 8. **Rate limiting** is in-memory (fine for one server). Use Redis/Upstash if you run several instances.
+9. **Preview mode off.** Leave `PREVIEW_PASSWORD` empty on the live site, and use `npm start` (not `start:preview`, which loads demo data into an empty database).

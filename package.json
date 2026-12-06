@@ -14,7 +14,10 @@
     "db:seed": "prisma db seed",
     "db:reset": "prisma db push --force-reset && prisma db seed",
     "setup": "prisma db push && prisma db seed",
-    "create-admin": "tsx scripts/create-admin.ts"
+    "create-admin": "tsx scripts/create-admin.ts",
+    "share": "node scripts/share.mjs",
+    "preview:prepare": "node scripts/prepare-preview.mjs",
+    "start:preview": "node scripts/prepare-preview.mjs && next start"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",

@@ -6,6 +6,7 @@ import { staffLogin } from "@/actions/auth";
 import { getStaff } from "@/lib/auth/staff";
 import { getSettings } from "@/lib/settings";
 import { ActionForm, SubmitButton, TextField } from "@/components/form";
+import { DemoLogins } from "@/components/preview";
 
 export const metadata: Metadata = { title: "Staff sign in", robots: { index: false } };
 
@@ -37,6 +38,7 @@ export default async function StaffLoginPage() {
             Staff accounts are created by an administrator. Forgotten your password? Ask an admin to reset it.
           </p>
         </div>
+        <DemoLogins kind="staff" dark />
         <p className="mt-6 text-center text-sm text-slate-400">
           Not staff?{" "}
           <Link href="/login" className="font-medium text-white hover:underline">

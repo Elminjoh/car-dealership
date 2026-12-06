@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
 import { staffLogout } from "@/actions/auth";
 import { AdminNav, type NavItem } from "@/components/admin/nav";
+import { PreviewBadge } from "@/components/preview";
 
 export const metadata: Metadata = { title: { default: "Admin", template: "%s | Admin" }, robots: { index: false } };
 
@@ -47,6 +48,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       <div className="lg:pl-64">
         <main className="mx-auto max-w-7xl px-4 py-6 pb-24 sm:px-6 lg:px-8 lg:pb-10">{children}</main>
       </div>
+      {/* Sits above the phone tab bar */}
+      <PreviewBadge className="bottom-20 lg:bottom-4" />
     </div>
   );
 }
