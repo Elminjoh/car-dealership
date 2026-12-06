@@ -1,0 +1,383 @@
+// Car dealership: public showroom + customer accounts + staff admin panel.
+//
+// Two kinds of account live in separate tables on purpose:
+//   - Customer: signs up publicly on /signup to book viewings, ask about cars
+//     and submit "sell my car" requests.
+//   - Staff: created by an admin only (no public sign-up), logs in on
+//     /admin/login, and has a role that decides what they can do.
+// They use separate session cookies, so a customer login can never reach
+// the admin panel.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  // For production switch to "postgresql" and point DATABASE_URL at it.
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enums ───────────────────────────────────────────────────────────────────
+
+enum StaffRole {
+  ADMIN // everything, including users, settings and sell-my-car requests
+  SALES // leads, sales, and vehicle price/status
+  EDITOR // vehicle listings (details/photos) and website content
+}
+
+enum VehicleStatus {
+  AVAILABLE
+  PENDING // reserved / deposit taken: still shown publicly as "Reserved"
+  SOLD
+}
+
+enum FuelType {
+  PETROL
+  DIESEL
+  HYBRID
+  PLUG_IN_HYBRID
+  ELECTRIC
+}
+
+enum Transmission {
+  MANUAL
+  AUTOMATIC
+}
+
+enum BodyType {
+  HATCHBACK
+  SALOON
+  ESTATE
+  SUV
+  COUPE
+  CONVERTIBLE
+  MPV
+  PICKUP
+  VAN
+}
+
+enum Condition {
+  NEW
+  NEARLY_NEW
+  EXCELLENT
+  GOOD
+  FAIR
+}
+
+enum ServiceHistory {
+  FULL_DEALER
+  FULL_INDEPENDENT
+  PARTIAL
+  NONE
+}
+
+enum LeadType {
+  VIEWING
+  TEST_DRIVE
+  ENQUIRY // question about a specific car
+  CONTACT // general contact-form message
+}
+
+enum LeadStatus {
+  NEW
+  IN_CONTACT
+  CLOSED
+}
+
+enum ActivityKind {
+  CALL
+  EMAIL
+  SMS
+  NOTE
+  STATUS // written automatically when the status changes
+  ASSIGNMENT // written automatically when the lead is (re)assigned
+}
+
+enum SellRequestStatus {
+  NEW
+  REVIEWING
+  OFFER_MADE
+  ACCEPTED
+  DECLINED
+}
+
+// ─── Accounts ────────────────────────────────────────────────────────────────
+
+model Customer {
+  id             String   @id @default(cuid())
+  name           String
+  email          String   @unique
+  phone          String
+  passwordHash   String
+  /// Bumped to sign the customer out everywhere (e.g. after a password change).
+  sessionVersion Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  leads        Lead[]
+  sellRequests SellRequest[]
+  purchases    Sale[]
+}
+
+model Staff {
+  id             String    @id @default(cuid())
+  name           String
+  email          String    @unique
+  passwordHash   String
+  role           StaffRole @default(SALES)
+  active         Boolean   @default(true)
+  /// Bumped on deactivation, role change or password reset to end existing sessions.
+  sessionVersion Int       @default(0)
+  lastLoginAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  assignedLeads Lead[]            @relation("LeadAssignee")
+  activities    LeadActivity[]
+  sales         Sale[]
+  sellNotes     SellRequestNote[]
+}
+
+// ─── Inventory ───────────────────────────────────────────────────────────────
+
+model Vehicle {
+  id           String        @id @default(cuid())
+  status       VehicleStatus @default(AVAILABLE)
+  featured     Boolean       @default(false)
+  make         String
+  model        String
+  variant      String? // trim / engine, e.g. "1.5 TSI Life"
+  year         Int
+  registration String? // number plate: internal only, never shown publicly
+  mileage      Int
+  price        Int // whole pounds
+  fuelType     FuelType
+  transmission Transmission
+  bodyType     BodyType
+  doors        Int
+  seats        Int?
+  engineSize   Float? // litres; empty for electric
+  colour       String?
+  condition    Condition     @default(GOOD)
+  description  String        @default("")
+
+  // History shown on the detail page
+  previousOwners  Int?
+  keys            Int?
+  motExpiry       DateTime?
+  serviceHistory  ServiceHistory?
+  serviceNotes    String          @default("") // one service entry per line
+  accidentFree    Boolean         @default(true)
+  accidentHistory String          @default("") // details if not accident-free
+
+  videoUrl String? // YouTube / Vimeo link
+  videoKey String? // or an uploaded video file
+
+  soldAt    DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  images   VehicleImage[]
+  features VehicleFeature[]
+  leads    Lead[]
+  sales    Sale[]
+
+  @@index([status, price])
+  @@index([make, model])
+}
+
+model VehicleImage {
+  id        String   @id @default(cuid())
+  vehicleId String
+  vehicle   Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  key       String // storage key, served from /media/<key>
+  position  Int      @default(0) // 0 = cover photo
+  createdAt DateTime @default(now())
+
+  @@index([vehicleId, position])
+}
+
+model VehicleFeature {
+  id        String  @id @default(cuid())
+  vehicleId String
+  vehicle   Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  name      String
+
+  @@unique([vehicleId, name])
+  @@index([name])
+}
+
+// ─── Leads (viewings, test drives, enquiries, contact messages) ──────────────
+
+model Lead {
+  id      String     @id @default(cuid())
+  type    LeadType
+  status  LeadStatus @default(NEW)
+  // Contact details are copied at submission time so the lead stays complete
+  // even if the customer later edits or deletes their account.
+  name    String
+  email   String
+  phone   String
+  message String     @default("")
+
+  // Viewings / test drives: dealership-local date and time (no timezone maths).
+  appointmentDate String? // YYYY-MM-DD
+  appointmentTime String? // HH:mm
+
+  customerId   String?
+  customer     Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  vehicleId    String?
+  vehicle      Vehicle?  @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  assignedToId String?
+  assignedTo   Staff?    @relation("LeadAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+
+  activities LeadActivity[]
+  sales      Sale[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, createdAt])
+  @@index([vehicleId, appointmentDate])
+}
+
+model LeadActivity {
+  id        String       @id @default(cuid())
+  leadId    String
+  lead      Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  staffId   String?
+  staff     Staff?       @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  kind      ActivityKind
+  content   String
+  createdAt DateTime     @default(now())
+
+  @@index([leadId, createdAt])
+}
+
+// ─── Sell-my-car requests (visible to admins only) ───────────────────────────
+
+model SellRequest {
+  id                 String            @id @default(cuid())
+  status             SellRequestStatus @default(NEW)
+  customerId         String
+  customer           Customer          @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  registration       String
+  make               String
+  model              String
+  variant            String?
+  year               Int
+  mileage            Int
+  fuelType           FuelType
+  transmission       Transmission
+  colour             String?
+  condition          Condition
+  serviceHistory     ServiceHistory?
+  previousOwners     Int?
+  keys               Int?
+  outstandingFinance Boolean           @default(false)
+  accidentHistory    String            @default("")
+  askingPrice        Int
+  description        String            @default("")
+  offerAmount        Int? // what the dealership offered, shown to the customer
+
+  images SellRequestImage[]
+  notes  SellRequestNote[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, createdAt])
+}
+
+model SellRequestImage {
+  id            String      @id @default(cuid())
+  sellRequestId String
+  sellRequest   SellRequest @relation(fields: [sellRequestId], references: [id], onDelete: Cascade)
+  key           String
+  position      Int         @default(0)
+}
+
+model SellRequestNote {
+  id            String       @id @default(cuid())
+  sellRequestId String
+  sellRequest   SellRequest  @relation(fields: [sellRequestId], references: [id], onDelete: Cascade)
+  staffId       String?
+  staff         Staff?       @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  kind          ActivityKind
+  content       String
+  createdAt     DateTime     @default(now())
+}
+
+// ─── Sales ───────────────────────────────────────────────────────────────────
+
+model Sale {
+  /// Shown as S-00001 etc.
+  id           Int       @id @default(autoincrement())
+  vehicleId    String?
+  vehicle      Vehicle?  @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  // Snapshot so sales history survives the vehicle being deleted.
+  vehicleLabel String
+  registration String?
+  customerId   String?
+  customer     Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  buyerName    String
+  buyerEmail   String?
+  buyerPhone   String?
+  price        Int
+  soldAt       DateTime
+  staffId      String?
+  staff        Staff?    @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  leadId       String?
+  lead         Lead?     @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  notes        String    @default("")
+  createdAt    DateTime  @default(now())
+
+  @@index([soldAt])
+}
+
+// ─── Website content & settings ──────────────────────────────────────────────
+
+/// Single row (id = 1). Defaults live in src/lib/settings.ts.
+model SiteSettings {
+  id             Int     @id @default(1)
+  dealershipName String
+  tagline        String
+  phone          String
+  email          String
+  address        String // multi-line
+  mapUrl         String?
+  openingHours   String // JSON, see src/lib/hours.ts
+
+  // Homepage content (editable by editors)
+  heroTitle    String
+  heroSubtitle String
+  aboutText    String
+
+  // Notifications (admin only)
+  notifyEmails          String  @default("") // comma-separated staff addresses
+  notifyOnLead          Boolean @default(true)
+  notifyOnSellRequest   Boolean @default(true)
+  smsEnabled            Boolean @default(false)
+  smsNumbers            String  @default("") // comma-separated, E.164 (+447...)
+  customerConfirmations Boolean @default(true)
+
+  updatedAt DateTime @updatedAt
+}
+
+model Promotion {
+  id             String    @id @default(cuid())
+  title          String
+  slug           String    @unique
+  summary        String    @default("")
+  body           String    @default("")
+  imageKey       String?
+  ctaLabel       String?
+  ctaUrl         String?
+  active         Boolean   @default(true)
+  showOnHomepage Boolean   @default(true)
+  startsAt       DateTime?
+  endsAt         DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+}
