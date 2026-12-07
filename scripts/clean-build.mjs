@@ -1,21 +1,32 @@
-// Runs before `next build`. Clears the previous build output ourselves, because
-// inside a OneDrive folder Next's own clean-up fails with EPERM on folders that
-// OneDrive has turned into cloud placeholders. Node's rmSync retries and copes.
+// Runs before `next build`. Inside a OneDrive folder, Next's own clean-up of the
+// previous build fails with EPERM, and even a careful delete can take minutes
+// because OneDrive processes each removed file. So: move the old output aside
+// (one quick rename) and delete it in the background while the new build runs.
 // Keeps .next/cache (faster rebuilds) and .next/dev (a running `npm run dev`).
 
-import { existsSync, readdirSync, rmSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
 
 const dir = path.resolve(".next");
-if (!existsSync(dir)) process.exit(0);
+const trash = path.resolve(".next-old");
+const KEEP = new Set(["cache", "dev"]);
 
 const failed = [];
-for (const name of readdirSync(dir)) {
-  if (name === "cache" || name === "dev") continue;
-  try {
-    rmSync(path.join(dir, name), { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
-  } catch (error) {
-    failed.push(`${name} (${error.code})`);
+if (existsSync(dir)) {
+  for (const name of readdirSync(dir)) {
+    if (KEEP.has(name)) continue;
+    const target = path.join(dir, name);
+    try {
+      mkdirSync(trash, { recursive: true });
+      renameSync(target, path.join(trash, `${name}-${Date.now()}`));
+    } catch {
+      try {
+        rmSync(target, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+      } catch (error) {
+        failed.push(`${name} (${error.code})`);
+      }
+    }
   }
 }
 
@@ -27,4 +38,10 @@ if (failed.length) {
       "Moving the project out of OneDrive (e.g. to C:\\Users\\<you>\\Projects) fixes this for good.\n",
   );
   process.exit(1);
+}
+
+// Empty the trash without making the build wait. If it doesn't finish, the next build tries again.
+if (existsSync(trash)) {
+  const script = `require("fs").rmSync(${JSON.stringify(trash)}, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 })`;
+  spawn(process.execPath, ["-e", script], { detached: true, stdio: "ignore", windowsHide: true }).unref();
 }

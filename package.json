@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "node scripts/clean-build.mjs && prisma generate && next build",
+    "build": "node scripts/clean-build.mjs && node scripts/prisma-generate-if-needed.mjs && next build",
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",

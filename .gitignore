@@ -1,5 +1,6 @@
 /node_modules
 /.next/
+/.next-old/
 /out/
 /build
 /coverage
@@ -18,3 +19,6 @@ next-env.d.ts
 /storage/
 
 /.claude/
+
+# Client tour artifact source (screenshots + page)
+/client-tour/
