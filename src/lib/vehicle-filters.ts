@@ -11,7 +11,7 @@ export const SORTS = {
   price_asc: { label: "Price: low to high", orderBy: [{ price: "asc" }] },
   price_desc: { label: "Price: high to low", orderBy: [{ price: "desc" }] },
   mileage_asc: { label: "Lowest mileage", orderBy: [{ mileage: "asc" }] },
-  year_desc: { label: "Newest age", orderBy: [{ year: "desc" }, { createdAt: "desc" }] },
+  year_desc: { label: "Year: newest first", orderBy: [{ year: "desc" }, { createdAt: "desc" }] },
 } satisfies Record<string, { label: string; orderBy: Prisma.VehicleOrderByWithRelationInput[] }>;
 
 export type SortKey = keyof typeof SORTS;

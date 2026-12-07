@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { SlidersHorizontal, X } from "lucide-react";
 import { db } from "@/lib/db";
+import { BODY_LABELS, FUEL_LABELS, TRANSMISSION_LABELS } from "@/lib/labels";
 import {
   buildVehicleWhere,
   countActiveFilters,
@@ -119,6 +120,14 @@ function ActiveChips({ filters }: { filters: ReturnType<typeof parseVehicleFilte
   if (filters.model) chips.push({ label: filters.model, href: without({ model: undefined }) });
   if (filters.maxPrice) chips.push({ label: `Under £${filters.maxPrice.toLocaleString("en-GB")}`, href: without({ maxPrice: undefined }) });
   if (filters.minPrice) chips.push({ label: `Over £${filters.minPrice.toLocaleString("en-GB")}`, href: without({ minPrice: undefined }) });
+  if (filters.minYear) chips.push({ label: `${filters.minYear} or newer`, href: without({ minYear: undefined }) });
+  if (filters.maxYear) chips.push({ label: `${filters.maxYear} or older`, href: without({ maxYear: undefined }) });
+  if (filters.maxMileage)
+    chips.push({ label: `Under ${filters.maxMileage.toLocaleString("en-GB")} miles`, href: without({ maxMileage: undefined }) });
+  if (filters.fuel) chips.push({ label: FUEL_LABELS[filters.fuel], href: without({ fuel: undefined }) });
+  if (filters.transmission) chips.push({ label: TRANSMISSION_LABELS[filters.transmission], href: without({ transmission: undefined }) });
+  if (filters.body) chips.push({ label: BODY_LABELS[filters.body], href: without({ body: undefined }) });
+  if (filters.doors) chips.push({ label: `${filters.doors} doors`, href: without({ doors: undefined }) });
   for (const f of filters.features)
     chips.push({ label: f, href: without({ features: filters.features.filter((x) => x !== f) }) });
   if (!chips.length) return <span />;

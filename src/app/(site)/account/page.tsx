@@ -47,8 +47,8 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         <div className="mb-6 flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-900">
           <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
           <p>
-            <strong>Thanks, we&apos;ve received your car details.</strong> We&apos;ll review them and get back to you, usually
-            within one working day. You can track the status below.
+            <strong>Thanks, we&apos;ve received your car details.</strong>{" "}
+            We&apos;ll review them and get back to you, usually within one working day. You can track the status below.
           </p>
         </div>
       )}
@@ -132,8 +132,8 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
                     </div>
                     {r.status === "OFFER_MADE" && r.offerAmount != null && (
                       <p className="mt-3 rounded-lg bg-violet-50 p-3 text-sm text-violet-900">
-                        We&apos;ve offered <strong>{formatPrice(r.offerAmount)}</strong> for your car. We&apos;ll be in touch to
-                        discuss, or call us any time.
+                        We&apos;ve offered <strong>{formatPrice(r.offerAmount)}</strong>{" "}
+                        for your car. We&apos;ll be in touch to discuss, or call us any time.
                       </p>
                     )}
                   </li>
