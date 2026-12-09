@@ -16,6 +16,8 @@ next-env.d.ts
 # Local SQLite database and uploaded files
 /prisma/*.db
 /prisma/*.db-journal
+# Postgres copy of the schema, written by prisma/effective-schema.mjs
+/prisma/.generated/
 /storage/
 
 /.claude/

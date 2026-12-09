@@ -3,7 +3,7 @@
 A showroom website for a used-car dealership, with customer accounts and a staff admin panel.
 
 **Stack:** Next.js 16 (App Router, server actions) · React 19 · TypeScript · Prisma 6 · Tailwind CSS 4 · Vitest
-**Database:** SQLite for local development, Postgres for production (one-line switch)
+**Database:** SQLite for local development, Postgres for production (picked automatically from `DATABASE_URL`)
 
 ---
 
@@ -169,13 +169,70 @@ Best for: leaving the client a link they can open whenever they like, including 
 
 ---
 
+## Hosting on Netlify
+
+The site runs on Netlify (free tier) with a hosted Postgres database. The build itself needs no
+database: every page renders on request. Two things are different from running it on your computer:
+
+- **Database:** Netlify has no disk that survives between requests, so SQLite can't work there. Point
+  `DATABASE_URL` at Postgres and Prisma switches provider automatically (`prisma/effective-schema.mjs`
+  writes a Postgres copy of the schema; you only ever edit `prisma/schema.prisma`).
+- **Uploads:** photos and videos go to **Netlify Blobs**, the site's built-in file store. Nothing to set
+  up; `src/lib/storage.ts` uses it whenever it's running on Netlify and the local disk everywhere else.
+  The demo car photos are static files in `public/demo/`, so they deploy with the site.
+
+### 1. Create a Postgres database
+
+Any Postgres works. Free options: [Neon](https://neon.tech) or [Supabase](https://supabase.com).
+You need two connection strings:
+
+| Variable | Which URL | Example |
+|---|---|---|
+| `DATABASE_URL` | The **pooled** connection (Supabase: "Transaction pooler", port 6543). Add `pgbouncer=true&connection_limit=1`. | `postgresql://user:pass@host:6543/postgres?pgbouncer=true&connection_limit=1` |
+| `DIRECT_URL` | The **direct** connection (Supabase: "Session pooler" or direct, port 5432). Used to create the tables. | `postgresql://user:pass@host:5432/postgres` |
+
+### 2. Create the tables and load the demo data (from your computer)
+
+In PowerShell, in this folder (this **wipes** that database and loads the demo data):
+
+```powershell
+$env:DATABASE_URL="<pooled url>"; $env:DIRECT_URL="<direct url>"; npm run setup
+```
+
+Close that terminal afterwards: your `.env` still points your own computer at SQLite. For a real launch,
+skip the demo data and create the owner's login instead (see the checklist below).
+
+### 3. Add the environment variables in Netlify
+
+**Site configuration → Environment variables**:
+
+| Variable | Value |
+|---|---|
+| `DATABASE_URL` | The pooled URL from step 1 |
+| `DIRECT_URL` | The direct URL from step 1 |
+| `AUTH_SECRET` | A long random string: `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"` |
+| `SITE_URL` | The Netlify address, e.g. `https://your-site.netlify.app` |
+| `PREVIEW_PASSWORD` | An access code while it's a client preview; leave it out on the live site |
+
+Optional: the SMTP and Twilio variables from `.env.example` for email and text alerts.
+
+### 4. Deploy
+
+**Deploys → Trigger deploy → Clear cache and deploy site.** Build command `npm run build` and publish
+directory `.next` (Netlify detects Next.js and sets these).
+
+**Limits on Netlify:** a request can carry at most about 6 MB, so add photos a few at a time (they're
+resized in the browser first) and use a YouTube or Vimeo link rather than uploading large videos.
+
+---
+
 ## Going live checklist
 
 1. **Node.js 22 LTS or newer.** Node 20 is end-of-life. Tailwind is pinned to 4.2.2 because this machine runs Node 20.17; on Node 22+ you can unpin it.
-2. **Database → Postgres.** In `prisma/schema.prisma` set `provider = "postgresql"`, point `DATABASE_URL` at your database (Supabase, Neon, Railway…), then run `npx prisma migrate dev --name init` to create migrations. Search is already case-insensitive on Postgres.
+2. **Database → Postgres.** Point `DATABASE_URL` (and `DIRECT_URL` for a pooled connection) at your database (Neon, Supabase, Railway…) and run `npm run db:push`. The provider switches automatically; keep editing `prisma/schema.prisma` only. Search is already case-insensitive on Postgres.
 3. **Secrets.** Set a new random `AUTH_SECRET` (the app refuses to start without one of 32+ characters) and `SITE_URL`.
 4. **Real accounts.** Don't run the seed in production. Create the owner's login with `npm run create-admin`, then add other staff from **Staff & roles**.
-5. **File storage.** Uploads go to `UPLOAD_DIR` on local disk. That's fine on a VPS or Railway/Render with a persistent volume. On serverless hosts (Vercel) the disk isn't persistent, so swap `saveUpload`/`deleteUpload` in `src/lib/storage.ts` and the `/media` route for S3, Cloudflare R2 or Supabase Storage. Nothing else touches the disk.
+5. **File storage.** On Netlify, uploads go to Netlify Blobs automatically. Elsewhere they go to `UPLOAD_DIR` on local disk, which is fine on a VPS or Railway/Render with a persistent volume. For another serverless host (e.g. Vercel), add an S3 / R2 / Supabase Storage backend in `src/lib/storage.ts`; nothing else touches the files.
 6. **Alerts.** Add SMTP details (any provider: Gmail/Workspace, Postmark, SendGrid…) and optionally Twilio for SMS in `.env`, then use **Settings → Send a test alert**. Until then, alerts are printed to the server log.
 7. **Dealership details.** Update name, phone, address, opening hours and homepage text in **Settings** and **Website content**. Re-theme by changing the `--color-brand-*` values in `src/app/globals.css`.
 8. **Rate limiting** is in-memory (fine for one server). Use Redis/Upstash if you run several instances.

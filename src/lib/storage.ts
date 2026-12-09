@@ -1,11 +1,20 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import { mkdir, unlink, writeFile } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { mkdir, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { Readable } from "node:stream";
+import { getStore, type Store } from "@netlify/blobs";
 
-// Uploaded photos/videos are stored on local disk under UPLOAD_DIR and served
-// by /media/[...key]. To use S3 / R2 / Supabase Storage instead, replace
-// saveUpload, deleteUpload and the media route; nothing else touches the disk.
+// Uploaded photos/videos are stored under a key like "vehicles/abc123.jpg" and
+// served by /media/[...key]. Where the bytes live depends on the host:
+//
+//   - On Netlify: Netlify Blobs (the site's own file store, no setup needed).
+//     Netlify's servers have no disk that survives between requests.
+//   - Everywhere else (local dev, `npm run share`, Docker): local disk under UPLOAD_DIR.
+//
+// The choice is automatic. To use S3 / R2 / Supabase Storage instead, add a
+// backend below; nothing else in the app touches the files.
 
 export const UPLOAD_ROOT = path.resolve(/*turbopackIgnore: true*/ process.cwd(), process.env.UPLOAD_DIR || "storage/uploads");
 
@@ -38,6 +47,83 @@ export const CONTENT_TYPES: Record<string, string> = {
 };
 
 export class UploadError extends Error {}
+
+// ─── Backends ────────────────────────────────────────────────────────────────
+
+/** A stored file: its size, and a way to read all of it or a byte range (inclusive). */
+export type StoredFile = { size: number; stream: (start?: number, end?: number) => ReadableStream };
+
+type Backend = {
+  write(key: string, bytes: Buffer): Promise<void>;
+  open(key: string): Promise<StoredFile | null>;
+  remove(key: string): Promise<void>;
+};
+
+const disk: Backend = {
+  async write(key, bytes) {
+    const full = resolveKey(key)!;
+    await mkdir(path.dirname(full), { recursive: true });
+    await writeFile(full, bytes);
+  },
+  async open(key) {
+    const full = resolveKey(key);
+    if (!full) return null;
+    try {
+      const info = await stat(full);
+      if (!info.isFile()) return null;
+      return {
+        size: info.size,
+        stream: (start, end) => Readable.toWeb(createReadStream(full, { start, end })) as ReadableStream,
+      };
+    } catch {
+      return null;
+    }
+  },
+  async remove(key) {
+    const full = resolveKey(key);
+    if (full) await unlink(full).catch(() => undefined);
+  },
+};
+
+function netlify(store: Store): Backend {
+  return {
+    async write(key, bytes) {
+      await store.set(key, new Uint8Array(bytes).buffer as ArrayBuffer);
+    },
+    async open(key) {
+      const data = await store.get(key, { type: "arrayBuffer" });
+      if (!data) return null;
+      const bytes = new Uint8Array(data);
+      return {
+        size: bytes.byteLength,
+        stream: (start = 0, end = bytes.byteLength - 1) =>
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(bytes.subarray(start, end + 1));
+              controller.close();
+            },
+          }),
+      };
+    },
+    async remove(key) {
+      await store.delete(key);
+    },
+  };
+}
+
+/** Netlify Blobs when running on Netlify, local disk otherwise. */
+function backend(): Backend {
+  try {
+    // Strong consistency so a photo can be shown straight after it's uploaded.
+    return netlify(getStore({ name: "uploads", consistency: "strong" }));
+  } catch (error) {
+    // Not on Netlify: there's no Blobs environment, so use the disk.
+    if ((error as Error)?.name === "MissingBlobsEnvironmentError") return disk;
+    throw error;
+  }
+}
+
+// ─── Public API ──────────────────────────────────────────────────────────────
 
 /** Check the file's real signature, not just the browser-supplied MIME type. */
 function signatureMatches(bytes: Buffer, ext: string): boolean {
@@ -77,9 +163,7 @@ export async function saveUpload(file: File, folder: UploadFolder, kind: "image"
   if (!signatureMatches(bytes, ext)) throw new UploadError(`"${file.name}" doesn't look like a valid ${kind}.`);
 
   const key = `${folder}/${Date.now().toString(36)}-${randomBytes(8).toString("hex")}.${ext}`;
-  const full = resolveKey(key)!;
-  await mkdir(path.dirname(full), { recursive: true });
-  await writeFile(full, bytes);
+  await backend().write(key, bytes);
   return key;
 }
 
@@ -97,14 +181,24 @@ export async function saveImages(files: File[], folder: UploadFolder): Promise<s
   }
 }
 
+/** Valid storage keys look like "folder/name.ext"; anything else (e.g. "../") is rejected. */
+export function isValidKey(key: string): boolean {
+  return /^[a-z-]+\/[\w.-]+$/.test(key) && !key.includes("..");
+}
+
 /** Map a storage key to a path inside UPLOAD_ROOT, rejecting traversal. */
 export function resolveKey(key: string): string | null {
-  if (!/^[a-z-]+\/[\w.-]+$/.test(key) || key.includes("..")) return null;
+  if (!isValidKey(key)) return null;
   const full = path.resolve(/*turbopackIgnore: true*/ UPLOAD_ROOT, key);
   return full.startsWith(UPLOAD_ROOT + path.sep) ? full : null;
 }
 
+/** Open a stored file for reading, or null if it doesn't exist. */
+export async function openUpload(key: string): Promise<StoredFile | null> {
+  return isValidKey(key) ? backend().open(key) : null;
+}
+
 export async function deleteUpload(key: string | null | undefined): Promise<void> {
-  const full = key ? resolveKey(key) : null;
-  if (full) await unlink(full).catch(() => undefined);
+  // Demo photos (demo/...) are static files that ship with the site, never deleted.
+  if (key && isValidKey(key)) await backend().remove(key).catch(() => undefined);
 }

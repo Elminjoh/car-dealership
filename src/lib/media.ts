@@ -1,6 +1,9 @@
 // Client-safe helpers for uploaded files (served by src/app/media/[...key]/route.ts).
 
 export function mediaUrl(key: string): string {
+  // Demo photos from prisma/seed.ts ship with the site as static files in public/demo/,
+  // so they work on any host, whichever database the demo data was loaded into.
+  if (key.startsWith("demo/")) return `/${key}`;
   return `/media/${key}`;
 }
 

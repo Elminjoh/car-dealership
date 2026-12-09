@@ -13,7 +13,8 @@ generator client {
 }
 
 datasource db {
-  // For production switch to "postgresql" and point DATABASE_URL at it.
+  // Keep this as SQLite. A postgres:// DATABASE_URL (e.g. on Netlify) makes
+  // prisma/effective-schema.mjs write a Postgres copy of this file automatically.
   provider = "sqlite"
   url      = env("DATABASE_URL")
 }

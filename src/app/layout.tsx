@@ -2,6 +2,11 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { getSettings } from "@/lib/settings";
 
+// Every page (and its <title>) reads the dealership's settings and stock from the
+// database, so render on request rather than at build time. This also means
+// `next build` never needs a database, which hosts like Netlify don't provide.
+export const dynamic = "force-dynamic";
+
 export async function generateMetadata(): Promise<Metadata> {
   const s = await getSettings();
   return {

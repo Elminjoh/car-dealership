@@ -1,29 +1,21 @@
-import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
-import { Readable } from "node:stream";
 import { staffWith } from "@/lib/auth/staff";
-import { CONTENT_TYPES, PRIVATE_FOLDERS, resolveKey, type UploadFolder } from "@/lib/storage";
+import { CONTENT_TYPES, isValidKey, openUpload, PRIVATE_FOLDERS, type UploadFolder } from "@/lib/storage";
 
-// Serves uploaded files. Sell-my-car photos are private (admins only);
-// everything else is public. Supports Range requests so videos can seek.
+// Serves uploaded files (from disk or Netlify Blobs, see src/lib/storage.ts).
+// Sell-my-car photos are private (admins only); everything else is public.
+// Supports Range requests so videos can seek.
 
 export async function GET(request: Request, { params }: { params: Promise<{ key: string[] }> }) {
   const key = (await params).key.join("/");
-  const file = resolveKey(key);
-  if (!file) return new Response("Not found", { status: 404 });
+  if (!isValidKey(key)) return new Response("Not found", { status: 404 });
 
   const folder = key.split("/")[0] as UploadFolder;
   const isPrivate = Boolean(PRIVATE_FOLDERS[folder]);
   if (isPrivate && !(await staffWith("sellRequests.manage"))) return new Response("Not found", { status: 404 });
 
-  let size: number;
-  try {
-    const info = await stat(file);
-    if (!info.isFile()) throw new Error("not a file");
-    size = info.size;
-  } catch {
-    return new Response("Not found", { status: 404 });
-  }
+  const file = await openUpload(key);
+  if (!file) return new Response("Not found", { status: 404 });
+  const { size } = file;
 
   const ext = key.split(".").pop()!.toLowerCase();
   const headers = new Headers({
@@ -46,10 +38,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ key:
     }
     headers.set("Content-Range", `bytes ${start}-${end}/${size}`);
     headers.set("Content-Length", String(end - start + 1));
-    const stream = Readable.toWeb(createReadStream(file, { start, end })) as ReadableStream;
-    return new Response(stream, { status: 206, headers });
+    return new Response(file.stream(start, end), { status: 206, headers });
   }
 
   headers.set("Content-Length", String(size));
-  return new Response(Readable.toWeb(createReadStream(file)) as ReadableStream, { headers });
+  return new Response(file.stream(), { headers });
 }

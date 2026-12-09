@@ -5,7 +5,9 @@
  *   npm run db:seed     (wipes existing data first)
  *
  * Car photos are generated SVG placeholders; replace them with real photos
- * from the admin panel.
+ * from the admin panel. They're written to public/demo/ (committed to git),
+ * not to the upload store, so the demo works on any host: seed a hosted
+ * Postgres database from your computer and the photos are already deployed.
  */
 import "dotenv/config";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -15,7 +17,7 @@ import { PrismaClient, type Prisma } from "@prisma/client";
 import { addDays, dayKeyFor, DEFAULT_HOURS } from "../src/lib/hours";
 
 const db = new PrismaClient();
-const UPLOAD_ROOT = path.resolve(process.cwd(), process.env.UPLOAD_DIR || "storage/uploads");
+const PUBLIC_ROOT = path.resolve(process.cwd(), "public");
 
 // ─── Placeholder car photos ──────────────────────────────────────────────────
 
@@ -66,12 +68,13 @@ function carSvg(opts: { colour: string; label: string; variant: number }): strin
 </svg>`;
 }
 
+/** Writes demo photos to public/demo/<folder>/ and returns their keys (served by mediaUrl as static files). */
 async function writePhotos(folder: "vehicles" | "sell-requests", prefix: string, colour: string, label: string, count: number) {
-  await mkdir(path.join(UPLOAD_ROOT, folder), { recursive: true });
+  await mkdir(path.join(PUBLIC_ROOT, "demo", folder), { recursive: true });
   const keys: string[] = [];
   for (let i = 0; i < count; i++) {
-    const key = `${folder}/${prefix}-${i + 1}.svg`;
-    await writeFile(path.join(UPLOAD_ROOT, key), carSvg({ colour, label, variant: i }));
+    const key = `demo/${folder}/${prefix}-${i + 1}.svg`;
+    await writeFile(path.join(PUBLIC_ROOT, key), carSvg({ colour, label, variant: i }));
     keys.push(key);
   }
   return keys;
